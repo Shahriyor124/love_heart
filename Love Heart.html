@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Love Heart</title>
+<meta name="claude:search" content="A rotating 3D heart built from the words 'I love you' written in many world languages, with glowing neon pink text, sparkles and a light sheen on a black background. Space or click pauses, R restarts. Similar to a typographic 3D heart animation.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--bg:#000;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;height:100%;background:var(--bg);display:flex;align-items:center;justify-content:center;overflow:hidden}
+canvas{display:block}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const TAU=Math.PI*2,WIDTH=1080,HEIGHT=1920,FPS=30,INTRO=3,LOOP=12,START_ANGLE=0,FRONT_LINGER=.25,SEED=14;
+const GATHER_END=.66,FLIGHT=.40,SCATTER_R=[1.9,2.7],SWIRL=1.7,GATHER_STARS=120,SP_ARR=[.45,.92],SP_FADE=.08;
+const SHEEN_T=[.7,.9],SHEEN_W=.07,SHEEN_SLANT=.45,SHEEN_PASSES=2,AMBIENT=70,GLITTER=180,GLITTER_SHARP=10;
+const HEART_W=.98,CENTER_Y=.46,THICK=.24,SOFT=.16,EDGE_SOFT=.26,EDGE_DIM=.75,CAM=4.5,DEPTH_DIM=.8,BACK_DIM=.06,BACK_FADE=[-.35,.2],MIN_SQUASH=.55,KEY=[-.45,.55,.70];
+const PHRASE_SIZE=30,LINE_SPACING=.72,PHRASE_GAP=-.18,ROW_MARGIN=-.02,LAYERS=2,LAYER_SINK=.05,LAYER_LIGHT=.42,RIM_SPACING=.075,RIM_INSET=.02,RIM_SIZE=.8,RIM_LIGHT=.9;
+const SPARKLE_SIZE=84,SPARKLE_BRIGHT=1.7,SPARKLE_RAY=.085,SPARKLE_LEVELS=6;
+const NEON=[255,120,200],STAR=[255,236,248],BRIGHTNESS=1.25,GLOW=.8,GLOW_WIDE=.35;
+const USERNAME="diamondart.dev",HUD_SIZE=25,HUD_MARGIN=56,HUD_COLOR="rgb(190,190,190)",HUD_DIM="rgb(130,130,130)";
+const HUD_FONT='Consolas,"JetBrains Mono","Courier New","DejaVu Sans Mono",Menlo,monospace';
+const MIN_FONT=6,SIZE_STEP=1.06,SQUASH_LEVELS=8,COLOR_LEVELS=48,CACHE_LIMIT=20000;
+const PHRASES=[["I love you","latin"],["Te amo","latin"],["Je t'aime","latin"],["Ti amo","latin"],["Ich liebe dich","latin"],["Eu te amo","latin"],["Amo te","latin"],["Σ' αγαπώ","latin"],["Я тебя люблю","latin"],["愛してる","japanese"],["사랑해요","korean"],["我爱你","chinese"],["ﻚﺒﺣﺃ","latin"],["ךתוא בהוא ינא","latin"],["मैं तुमसे प्यार करता हूँ","devanagari"],["ฉันรักคุณ","thai"],["Ik hou van jou","latin"],["Jag älskar dig","latin"],["Kocham cię","latin"],["Səni sevirəm","latin"],["Nakupenda","latin"],["Rakastan sinua","latin"],["Te iubesc","latin"],["Szeretlek","latin"],["Ég elska þig","latin"],["Is breá liom thú","latin"],["Я тебе кохаю","latin"],["Anh yêu em","latin"]];
+const FONTS={latin:'"Segoe UI",Arial,"DejaVu Sans",Helvetica,sans-serif',japanese:'"Yu Gothic Medium","Yu Gothic",Meiryo,"MS Gothic","Noto Sans CJK JP","Hiragino Sans",sans-serif',korean:'"Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR",sans-serif',chinese:'"Microsoft YaHei",SimHei,"Noto Sans CJK SC","PingFang SC",sans-serif',devanagari:'"Nirmala UI",Mangal,"Noto Sans Devanagari","Kohinoor Devanagari",sans-serif',thai:'"Leelawadee UI",Tahoma,"Noto Sans Thai",Thonburi,sans-serif'};
+const LRO="\u202D"; // keep the visual order exactly as written (no bidi reordering, like pygame)
+
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+const smooth=(lo,hi,x)=>{x=clamp((x-lo)/(hi-lo),0,1);return x*x*(3-2*x)};
+const easeOut=x=>1-(1-clamp(x,0,1))**3;
+const palette=l=>[255*l,170*l,225*l].map(Math.round);
+function RNG(seed){let a=seed>>>0;const r=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};return{u:(lo,hi)=>lo+(hi-lo)*r(),i:(lo,hi)=>lo+Math.floor(r()*(hi-lo)),pick:a=>a[Math.floor(r()*a.length)]}}
+
+function heartOutline(n=2400){
+  const x=new Float64Array(n),y=new Float64Array(n);
+  for(let i=0;i<n;i++){const t=i/n*TAU;x[i]=Math.sin(t)**3;y[i]=(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/16}
+  const len=[0];for(let i=0;i<n;i++){const j=(i+1)%n;len.push(len[i]+Math.hypot(x[j]-x[i],y[j]-y[i]))}
+  const L=len[n],ex=new Float64Array(n),ey=new Float64Array(n);let k=0;
+  for(let i=0;i<n;i++){const e=i*L/n;while(k<n-1&&len[k+1]<e)k++;const f=(e-len[k])/((len[k+1]-len[k])||1),j=(k+1)%n;ex[i]=x[k]+(x[j]-x[k])*f;ey[i]=y[k]+(y[j]-y[k])*f}
+  const s=n*SOFT/L,R=Math.ceil(4*s),w=[];let sum=0;
+  for(let j=-R;j<=R;j++){const v=Math.exp(-.5*(j/s)**2);w.push(v);sum+=v}
+  const blur=a=>{const o=new Float64Array(n);for(let i=0;i<n;i++){let acc=0;for(let j=-R;j<=R;j++)acc+=w[j+R]*a[((i+j)%n+n)%n];o[i]=acc/sum}return o};
+  const bx=blur(ex),by=blur(ey);let mx=0,lo=Infinity,hi=-Infinity;
+  for(let i=0;i<n;i++){mx=Math.max(mx,Math.abs(bx[i]));lo=Math.min(lo,by[i]);hi=Math.max(hi,by[i])}
+  const sc=1/mx;for(let i=0;i<n;i++){bx[i]*=sc;by[i]=(by[i]-.5*(hi+lo))*sc}
+  return{x:bx,y:by,n};
+}
+const edgeDist=(O,x,y)=>{let m=Infinity;for(let i=0;i<O.n;i+=4)m=Math.min(m,Math.hypot(O.x[i]-x,O.y[i]-y));return m};
+const depthAt=(O,x,y)=>THICK*Math.sqrt(clamp(edgeDist(O,x,y)/.55,0,1));
+function normalAt(O,x,y,side){const st=.02,dx=(depthAt(O,x+st,y)-depthAt(O,x-st,y))/(2*st),dy=(depthAt(O,x,y+st)-depthAt(O,x,y-st))/(2*st);const a=-side*dx,b=-side*dy,m=Math.hypot(a,b,side);return[a/m,b/m,side/m]}
+function rowSegments(O,y,margin){
+  const xs=[];
+  for(let i=0;i<O.n;i++){const j=(i+1)%O.n,a=O.y[i]-y,b=O.y[j]-y;if(a*b<0){xs.push(O.x[i]+((y-O.y[i])/(O.y[j]-O.y[i]))*(O.x[j]-O.x[i]))}}
+  xs.sort((p,q)=>p-q);const out=[];
+  for(let k=0;k+1<xs.length;k+=2){const lo=xs[k]+margin,hi=xs[k+1]-margin;if(hi>lo)out.push([lo,hi])}
+  return out;
+}
+function layoutRows(O,widths,R,size,offset){
+  const items=[];
+  const pick=(room,sz,prev)=>{const fits=[];for(let i=0;i<widths.length;i++)if(widths[i]*sz<=room&&i!==prev)fits.push(i);return fits.length?R.pick(fits):-1};
+  const fill=(lo,hi,y,swell)=>{
+    const rs=size*swell,gap=PHRASE_GAP*rs,chosen=[];let used=0,prev=-1;
+    for(;;){const p=pick(hi-lo-used-gap*(chosen.length+1),rs,prev);if(p<0)break;chosen.push(p);used+=widths[p]*rs;prev=p}
+    if(!chosen.length)return;
+    const spare=(hi-lo-used)/(chosen.length+1);let x=lo+spare;
+    for(const p of chosen){const w=widths[p]*rs;items.push([x+w/2,y,p,size]);x+=w+spare}
+  };
+  let top=-Infinity,bottom=Infinity;for(let i=0;i<O.n;i++){top=Math.max(top,O.y[i]);bottom=Math.min(bottom,O.y[i])}
+  let y=top-size*LINE_SPACING*(.75+offset);
+  while(y>bottom+size*LINE_SPACING*.5){
+    const swell=CAM/(CAM-depthAt(O,0,y));
+    for(const [lo,hi] of rowSegments(O,y,ROW_MARGIN))fill(lo,hi,y,swell);
+    y-=size*LINE_SPACING*swell;
+  }
+  return items;
+}
+function rimPoints(O){
+  const n=O.n,nx=new Float64Array(n),ny=new Float64Array(n);let dot=0;
+  for(let i=0;i<n;i++){const a=(i+1)%n,b=(i-1+n)%n,tx=O.x[a]-O.x[b],ty=O.y[a]-O.y[b],m=Math.hypot(tx,ty);nx[i]=ty/m;ny[i]=-tx/m;dot+=nx[i]*O.x[i]+ny[i]*O.y[i]}
+  if(dot<0)for(let i=0;i<n;i++){nx[i]=-nx[i];ny[i]=-ny[i]}
+  const len=[0];for(let i=1;i<n;i++)len.push(len[i-1]+Math.hypot(O.x[i]-O.x[i-1],O.y[i]-O.y[i-1]));
+  const L=len[n-1],r={x:[],y:[],nx:[],ny:[]};let k=0;
+  for(let d=0;d<L;d+=RIM_SPACING){while(k<n-1&&len[k]<d)k++;if(O.x[k]>RIM_SPACING/2){r.x.push(O.x[k]-nx[k]*RIM_INSET);r.y.push(O.y[k]-ny[k]*RIM_INSET);r.nx.push(nx[k]);r.ny.push(ny[k])}}
+  return r;
+}
+const mirrored=p=>p.concat(p.map(q=>[-q[0],q[1],-q[2]]));
+
+function buildHeart(measure){
+  const R=RNG(SEED),O=heartOutline(),unitPx=HEART_W*WIDTH/2;
+  const widths=PHRASES.map(p=>measure(p[0],p[1])/100),face=[];
+  for(let l=0;l<LAYERS;l++)for(const it of layoutRows(O,widths,R,PHRASE_SIZE/unitPx,l/LAYERS))face.push([it[0],it[1],it[2],.98-LAYER_SINK*l,LAYER_LIGHT**l]);
+  const rim=rimPoints(O),F=face.length,M=rim.x.length,N=2*F+2*M;
+  const H={N,front:F,outline:O,phrase:new Int32Array(N),size:new Float64Array(N),light:new Float64Array(N),soft:new Float64Array(N),start:new Float64Array(N),
+    ax:new Float64Array(N),ay:new Float64Array(N),az:new Float64Array(N),nx:new Float64Array(N),ny:new Float64Array(N),nz:new Float64Array(N),
+    cr:new Float64Array(N),ca:new Float64Array(N),cy:new Float64Array(N),sr:new Float64Array(N),sa:new Float64Array(N),sy:new Float64Array(N)};
+  const put=(i,x,y,z,nrm,ph,sz,lt)=>{H.ax[i]=x;H.ay[i]=y;H.az[i]=z;[H.nx[i],H.ny[i],H.nz[i]]=nrm;H.phrase[i]=ph;H.size[i]=sz;H.light[i]=lt};
+  for(let i=0;i<F;i++){const[x,y,ph,sink,lt]=face[i],d=depthAt(O,x,y)*sink;
+    put(i,x,y,d,normalAt(O,x,y,1),ph,PHRASE_SIZE,lt);put(F+i,-x,y,-d,normalAt(O,-x,y,-1),ph,PHRASE_SIZE,lt)}
+  for(let j=0;j<M;j++){const ph=R.i(0,PHRASES.length),sz=RIM_SIZE*PHRASE_SIZE;
+    put(2*F+j,rim.x[j],rim.y[j],0,[rim.nx[j],rim.ny[j],0],ph,sz,RIM_LIGHT);put(2*F+M+j,-rim.x[j],rim.y[j],0,[-rim.nx[j],rim.ny[j],0],ph,sz,RIM_LIGHT)}
+  for(let i=0;i<N;i++){
+    H.soft[i]=EDGE_DIM+(1-EDGE_DIM)*smooth(0,EDGE_SOFT,edgeDist(O,H.ax[i],H.ay[i]));
+    H.start[i]=R.u(0,GATHER_END-FLIGHT);
+    const a=Math.atan2(H.az[i],H.ax[i]);
+    H.cr[i]=Math.hypot(H.ax[i],H.az[i]);H.ca[i]=a;H.cy[i]=H.ay[i];
+    H.sr[i]=R.u(...SCATTER_R);H.sa[i]=a+SWIRL+R.u(-.6,.6);H.sy[i]=H.ay[i]*1.5+R.u(-1.1,1.1);
+  }
+  // stars
+  const S={},half=AMBIENT/2,pts=[];
+  for(let i=0;i<half;i++){const k=R.i(0,O.n),sp=R.u(1.06,1.32);pts.push([O.x[k]*sp,O.y[k]*sp,R.u(-.7,.7)])}
+  S.amb=mirrored(pts);
+  const rate=[],ph=[];for(let i=0;i<half;i++){rate.push(R.i(1,5));ph.push(R.u(0,1))}
+  S.ambRate=rate.concat(rate);S.ambPh=ph.concat(ph);
+  S.gTo=[];S.gFrom=[];S.gStart=[];S.tw=[];
+  for(let i=0;i<GATHER_STARS;i++){const k=R.i(0,N),x=H.ax[k],z=H.az[k],a=Math.atan2(z,x);
+    S.gTo.push([Math.hypot(x,z),a,H.ay[k]]);S.gFrom.push([R.u(...SCATTER_R),a+SWIRL+R.u(-1,1),R.u(-1.6,1.6)]);S.gStart.push(R.u(0,GATHER_END-FLIGHT));S.tw.push(R.u(0,TAU))}
+  const gh=GLITTER/2,gl=[];
+  for(let i=0;i<gh;i++){const k=R.i(0,F);gl.push([H.ax[k]+H.nx[k]*.03+R.u(-.07,.07),H.ay[k]+H.ny[k]*.03,H.az[k]+H.nz[k]*.03])}
+  S.glit=mirrored(gl);
+  const gr=[],gp=[];for(let i=0;i<gh;i++){gr.push(R.i(2,7));gp.push(R.u(0,1))}
+  S.glRate=gr.concat(gr);S.glPh=gp.concat(gp);
+  S.ambArr=S.amb.map(()=>R.u(...SP_ARR));S.glArr=S.glit.map(()=>R.u(...SP_ARR));
+  H.stars=S;return H;
+}
+function starPoints(S,sec,t){
+  const P=[],Lt=[],loop=(sec-INTRO)/LOOP;
+  if(t>SP_ARR[0]){
+    S.amb.forEach((p,i)=>{const calm=t<1?smooth(S.ambArr[i],S.ambArr[i]+SP_FADE,t):1;P.push(p);Lt.push(.8*(.5+.5*Math.sin(TAU*(S.ambRate[i]*loop+S.ambPh[i])))**4*calm)});
+    S.glit.forEach((p,i)=>{const calm=t<1?smooth(S.glArr[i],S.glArr[i]+SP_FADE,t):1;P.push(p);Lt.push((.5+.5*Math.sin(TAU*(S.glRate[i]*loop+S.glPh[i])))**GLITTER_SHARP*calm)});
+  }
+  if(t<1)for(let i=0;i<GATHER_STARS;i++){
+    const p=(t-S.gStart[i])/FLIGHT;if(p<=0||p>=1)continue;const g=easeOut(p),a=S.gFrom[i],b=S.gTo[i];
+    const r=a[0]+(b[0]-a[0])*g,an=a[1]+(b[1]-a[1])*g,y=a[2]+(b[2]-a[2])*g;
+    P.push([r*Math.cos(an),y,r*Math.sin(an)]);Lt.push(Math.sin(Math.PI*p)*(.6+.4*Math.sin(18*sec+S.tw[i])));
+  }
+  return[P,Lt];
+}
+
+// ---- sprites ----
+const mctx=document.createElement("canvas").getContext("2d");
+const measure=(text,group)=>{mctx.font=`100px ${FONTS[group]}`;return mctx.measureText(LRO+text).width};
+const textCache=new Map(),sparkCache=new Map();
+const COLORS=Array.from({length:COLOR_LEVELS},(_,k)=>palette(k/(COLOR_LEVELS-1)));
+function textSprite(ph,size,squash,lvl){
+  const key=((ph*512+size)*16+squash)*64+lvl;let c=textCache.get(key);if(c)return c;
+  if(textCache.size>CACHE_LIMIT)textCache.clear();
+  const[text,group]=PHRASES[ph],font=`${size}px ${FONTS[group]}`,fold=MIN_SQUASH+(1-MIN_SQUASH)*squash/SQUASH_LEVELS;
+  mctx.font=font;const tw=mctx.measureText(LRO+text).width;
+  c=document.createElement("canvas");c.width=Math.max(1,Math.ceil(tw*fold)+2);c.height=Math.ceil(size*1.3)+2;
+  const g=c.getContext("2d");g.font=font;g.textAlign="center";g.textBaseline="middle";g.fillStyle=`rgb(${COLORS[lvl].join(",")})`;
+  g.translate(c.width/2,c.height/2);g.scale(fold,1);g.fillText(LRO+text,0,0);
+  textCache.set(key,c);return c;
+}
+function sparkSprite(size){
+  let c=sparkCache.get(size);if(c)return c;
+  c=document.createElement("canvas");c.width=c.height=size;const g=c.getContext("2d"),img=g.createImageData(size,size);
+  const ray=(a,b)=>clamp(1-Math.abs(a),0,1)**2.2*Math.exp(-((b/SPARKLE_RAY)**2));
+  for(let i=0;i<size;i++)for(let j=0;j<size;j++){
+    const x=-1+2*i/(size-1),y=-1+2*j/(size-1),v=clamp(Math.max(ray(x,y),ray(y,x))+Math.exp(-(x*x+y*y)/.012),0,1),o=(j*size+i)*4;
+    img.data[o]=Math.round(STAR[0]*v);img.data[o+1]=Math.round(STAR[1]*v);img.data[o+2]=Math.round(STAR[2]*v);img.data[o+3]=255;
+  }
+  g.putImageData(img,0,0);sparkCache.set(size,c);return c;
+}
+
+// ---- painter ----
+const KEYN=(()=>{const m=Math.hypot(...KEY);return KEY.map(v=>v/m)})();
+class Painter{
+  constructor(canvas,heart){
+    this.cv=canvas;this.ctx=canvas.getContext("2d");this.heart=heart;
+    const w=this.w=canvas.width,h=this.h=canvas.height;
+    this.k=w/WIDTH;this.focal=HEART_W*w/2*CAM;this.cx=w/2;this.cy=CENTER_Y*h;
+    const mk=(a,b)=>{const c=document.createElement("canvas");c.width=a;c.height=b;return c};
+    this.mask=mk(w,h);this.mg=this.mask.getContext("2d");this.tmp=mk(w,h);this.tg=this.tmp.getContext("2d");
+    this.small=[6,20].map(s=>{const c=mk(Math.max(1,Math.floor(w/s)),Math.max(1,Math.floor(h/s)));return{c,g:c.getContext("2d",{willReadFrequently:true}),s}});
+    this.hw=Math.ceil(3*SHEEN_W*w);const bw=2*this.hw+1;
+    this.band=mk(bw,1);const bg=this.band.getContext("2d"),bi=bg.createImageData(bw,1);
+    for(let i=0;i<bw;i++){const a=(i-this.hw)/(SHEEN_W*w),v=Math.round(Math.exp(-a*a)*255);bi.data.set([v,v,v,255],i*4)}
+    bg.putImageData(bi,0,0);
+  }
+  draw(sec){
+    const t=INTRO>0?sec/INTRO:1,phase=TAU*((((sec-INTRO)/LOOP)%1+1)%1);
+    const yaw=START_ANGLE*Math.PI/180+(phase-FRONT_LINGER*Math.sin(phase))/2;
+    const done=smooth(0,GATHER_END,t),light=BRIGHTNESS*(.55+.45*done),glow=GLOW*(.35+.65*done),g=this.ctx;
+    g.setTransform(1,0,0,1,0,0);g.globalCompositeOperation="source-over";g.globalAlpha=1;g.fillStyle="#000";g.fillRect(0,0,this.w,this.h);
+    const words=this.words(yaw,t,light);
+    this.sheen(t);this.sparkles(yaw,sec,t);this.glow(glow);
+    this.hud(((yaw*180/Math.PI)%360+360)%360,glow,words);
+  }
+  words(yaw,t,L){
+    const H=this.heart,N=H.N,c=Math.cos(yaw),s=Math.sin(yaw),k=this.k,shown=[];
+    for(let i=0;i<N;i++){
+      const g=t>=1?1:easeOut((t-H.start[i])/FLIGHT);
+      const r=H.sr[i]+(H.cr[i]-H.sr[i])*g,a=H.sa[i]+(H.ca[i]-H.sa[i])*g,y=H.sy[i]+(H.cy[i]-H.sy[i])*g;
+      const X=r*Math.cos(a),Z=r*Math.sin(a),xr=X*c+Z*s,zr=-X*s+Z*c,depth=Math.max(CAM-zr,.6),zp=this.focal/depth,zm=CAM/depth;
+      const facing=-H.nx[i]*s+H.nz[i]*c,tx=H.nx[i]*c+H.nz[i]*s;
+      const front=clamp((zr+1)/2,0,1);
+      let shade=(DEPTH_DIM+(1-DEPTH_DIM)*front**1.3)*(.72+.28*Math.max(tx*KEYN[0]+H.ny[i]*KEYN[1]+facing*KEYN[2],0));
+      shade*=1+(BACK_DIM+(1-BACK_DIM)*smooth(BACK_FADE[0],BACK_FADE[1],facing)-1)*g;
+      const seen=t<1?smooth(H.start[i]-.12,H.start[i],t):1,soft=1+(H.soft[i]-1)*c*c;
+      const value=clamp(shade*H.light[i]*L*soft*(.3+.7*g)*seen,0,1);
+      const lvl=Math.round(value*(COLOR_LEVELS-1));if(lvl<=1)continue;
+      const squash=1+(MIN_SQUASH+(1-MIN_SQUASH)*Math.abs(facing)-1)*g,px=H.size[i]*k*zm*(.6+.4*g);
+      const sl=Math.round(Math.log(Math.max(px,MIN_FONT)/MIN_FONT)/Math.log(SIZE_STEP));
+      shown.push([zr,i,Math.round(MIN_FONT*SIZE_STEP**sl),clamp(Math.round((squash-MIN_SQUASH)/(1-MIN_SQUASH)*SQUASH_LEVELS),0,SQUASH_LEVELS),lvl,this.cx+xr*zp,this.cy-y*zp]);
+    }
+    shown.sort((p,q)=>p[0]-q[0]);
+    for(const[,i,sz,fd,lv,sx,sy]of shown){const sp=textSprite(H.phrase[i],sz,fd,lv);this.ctx.drawImage(sp,Math.round(sx-sp.width/2),Math.round(sy-sp.height/2))}
+    return shown.length;
+  }
+  sparkles(yaw,sec,t){
+    const[P,Lt]=starPoints(this.heart.stars,sec,t),c=Math.cos(yaw),s=Math.sin(yaw),g=this.ctx;
+    g.globalCompositeOperation="lighter";
+    for(let i=0;i<P.length;i++){
+      const[px,py,pz]=P[i],xr=px*c+pz*s,zr=-px*s+pz*c,depth=Math.max(CAM-zr,.6),zp=this.focal/depth,zm=CAM/depth;
+      const v=clamp(SPARKLE_BRIGHT*Lt[i]*(.35+.65*clamp((zr+1.3)/2.6,0,1)),0,1),lv=Math.round(v*(COLOR_LEVELS-1));if(lv<=1)continue;
+      const gr=Math.ceil(v*SPARKLE_LEVELS)/SPARKLE_LEVELS,size=Math.max(5,Math.round(SPARKLE_SIZE*this.k*zm*gr/2)*2+1),sp=sparkSprite(size);
+      g.globalAlpha=lv/(COLOR_LEVELS-1);g.drawImage(sp,Math.round(this.cx+xr*zp-size/2),Math.round(this.cy-py*zp-size/2));
+    }
+    g.globalAlpha=1;g.globalCompositeOperation="source-over";
+  }
+  sheen(t){
+    if(!(SHEEN_T[0]<t&&t<SHEEN_T[1]))return;
+    const w=this.w,h=this.h,travel=smooth(SHEEN_T[0],SHEEN_T[1],t),reach=w*(1+SHEEN_SLANT*h/w);
+    const xc=(travel-.5)*(reach+4*SHEEN_W*w),m=this.mg;
+    m.setTransform(1,0,0,1,0,0);m.fillStyle="#000";m.fillRect(0,0,w,h);
+    m.setTransform(1,0,-SHEEN_SLANT*h,h,xc+SHEEN_SLANT*this.cy-this.hw,0);m.drawImage(this.band,0,0,this.band.width,1);m.setTransform(1,0,0,1,0,0);
+    const T=this.tg;T.globalCompositeOperation="source-over";T.drawImage(this.cv,0,0);T.globalCompositeOperation="multiply";T.drawImage(this.mask,0,0);
+    this.ctx.globalCompositeOperation="lighter";for(let i=0;i<SHEEN_PASSES;i++)this.ctx.drawImage(this.tmp,0,0);this.ctx.globalCompositeOperation="source-over";
+  }
+  glow(strength){
+    [[this.small[0],strength],[this.small[1],strength*GLOW_WIDE]].forEach(([{c,g},gain])=>{
+      g.imageSmoothingQuality="high";g.drawImage(this.cv,0,0,c.width,c.height);
+      const img=g.getImageData(0,0,c.width,c.height),d=img.data,f=1.3*gain/255;
+      for(let i=0;i<d.length;i+=4){const m=Math.max(d[i],d[i+1],d[i+2])*f;d[i]=m*NEON[0];d[i+1]=m*NEON[1];d[i+2]=m*NEON[2];d[i+3]=255}
+      g.putImageData(img,0,0);
+      this.ctx.globalCompositeOperation="lighten";this.ctx.imageSmoothingQuality="high";this.ctx.drawImage(c,0,0,this.w,this.h);
+    });
+    this.ctx.globalCompositeOperation="source-over";
+  }
+  hud(angle,glow,words){
+    const g=this.ctx,px=Math.max(11,Math.round(HUD_SIZE*this.k)),margin=Math.round(HUD_MARGIN*this.k),line=Math.round(px*1.17*1.25);
+    const lines=[[USERNAME,HUD_COLOR],[`rotation ${angle.toFixed(2).padStart(6,"0")}°   glow ${(Math.round(glow*100)+"%").padStart(4)}`,HUD_DIM],[`languages ${PHRASES.length}   words ${words.toLocaleString("en-US")}`,HUD_DIM]];
+    const top=this.h-margin-line*lines.length;g.font=`${px}px ${HUD_FONT}`;g.textAlign="left";g.textBaseline="top";
+    lines.forEach(([s,col],i)=>{g.fillStyle=col;g.fillText(s,margin,top+i*line)});
+  }
+}
+
+// ---- run (interactive loop, like run_interactive) ----
+const cv=document.getElementById("c"),heart=buildHeart(measure);
+let painter,seconds=0,paused=false,last=performance.now();
+function resize(){
+  const f=Math.min(innerWidth/WIDTH,innerHeight/HEIGHT),cw=Math.max(160,Math.round(WIDTH*f)),ch=Math.max(284,Math.round(HEIGHT*f)),dpr=Math.min(devicePixelRatio||1,2);
+  cv.style.width=cw+"px";cv.style.height=ch+"px";
+  cv.width=2*Math.round(cw*dpr/2);cv.height=2*Math.round(ch*dpr/2);
+  painter=new Painter(cv,heart);
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  const el=now-last;if(el<1000/FPS-2)return;last=now;
+  if(!paused)seconds+=Math.min(el/1000,.1);
+  painter.draw(seconds);
+}
+addEventListener("resize",resize);
+addEventListener("keydown",e=>{if(e.code==="Space"){paused=!paused;e.preventDefault()}else if(e.key==="r"||e.key==="R")seconds=0});
+cv.addEventListener("click",()=>{paused=!paused});
+resize();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
